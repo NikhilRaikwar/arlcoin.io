@@ -110,6 +110,7 @@ describe("MCP protocol", () => {
       "arl_check_verdict",
       "arl_check_payee",
       "arl_check_x402_payment",
+      "arl_check_mpp_payment",
       "arl_check_fairseal_receipt",
       "arl_check_signed_stamp",
       "arl_check_signed_verdict",

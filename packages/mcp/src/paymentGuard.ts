@@ -1,9 +1,11 @@
-// Before an agent pays an x402 seller with its own tools, ask @arl/payment-guard. The score,
+// Before an agent pays an x402 or MPP seller with its own tools, ask @arl/payment-guard. The score,
 // unknown-seller amount, chain lookup and optional Proof Rail receipt check all run in
 // checkPayee (packages/payment-guard/src/index.ts). This tool adds the agent's own limits and
 // returns allow or deny with a reason code for each. It does not pay, sign or hold a key.
 
 import {
+  arlMppAuthorize,
+  ArlPaymentRefused,
   checkPayee,
   type ArlDecision,
   type ArlGuardOptions,
@@ -45,7 +47,9 @@ export interface PaymentDecision {
   proofRail?: PayeeCheck | null;
 }
 
-export interface X402PaymentToolOptions {
+export type X402PaymentToolOptions = PaymentToolOptions;
+
+interface PaymentToolOptions {
   /** Defaults to global fetch. Tests pass a fake so the live API is never called. */
   fetch?: typeof fetch;
   /** Agent API base. Default https://arlcoin.io/api/v1, inside the payment guard. */
@@ -64,7 +68,7 @@ interface Limits {
   proofRail?: { receipt: unknown; maxAgeHours?: number };
 }
 
-interface Accepts {
+interface Payment {
   network: string;
   payTo: string;
   amount: string;
@@ -100,7 +104,7 @@ function stringList(v: unknown, what: string): string[] {
   return v.map((item, i) => text(item, `${what}[${String(i)}]`, 128));
 }
 
-function parseAccepts(v: unknown): Accepts {
+function parseAccepts(v: unknown): Payment {
   if (!isRecord(v)) throw new PaymentInputError("accepts must be an object");
   const network = text(v.network, "accepts.network", 64);
   const payTo = text(v.payTo, "accepts.payTo", 128);
@@ -190,7 +194,7 @@ function guardDenial(d: ArlDecision): PaymentReason | null {
   return { code: "unknown_seller", message: d.reason };
 }
 
-function guardOptions(opts: X402PaymentToolOptions, limits: Limits): ArlGuardOptions {
+function guardOptions(opts: PaymentToolOptions, limits: Limits): ArlGuardOptions {
   const o: ArlGuardOptions = {};
   if (opts.fetch !== undefined) o.fetch = opts.fetch;
   if (opts.apiBase !== undefined) o.apiBase = opts.apiBase;
@@ -208,8 +212,99 @@ function guardOptions(opts: X402PaymentToolOptions, limits: Limits): ArlGuardOpt
   return o;
 }
 
+const limitsSchema = {
+  type: "object",
+  description: "What this agent is willing to pay, on top of the payment guard.",
+  properties: {
+    maxAmount: {
+      type: "string",
+      description: "Most this agent pays in one payment, in atomic units",
+    },
+    networks: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Networks this agent pays on. Default: Base (eip155:8453). With anyEvmChain, any eip155 network.",
+    },
+    assets: {
+      type: "array",
+      items: { type: "string" },
+      description: "Token addresses this agent pays. Default: USDC on Base.",
+    },
+    minScoreBps: {
+      type: "integer",
+      minimum: 0,
+      maximum: 10000,
+      description: "Lowest verified ARL score to pay. Default 7000.",
+    },
+    maxUnknownAmount: {
+      type: "string",
+      description:
+        "Most this agent pays a seller with no ARL record, in atomic units. Default 10000.",
+    },
+    anyEvmChain: {
+      type: "boolean",
+      description:
+        "Also look the seller up on other eip155 networks, by the same address. Default false.",
+    },
+    proofRail: {
+      type: "object",
+      description:
+        "A Proof Rail payee-check receipt this agent already holds. Off when omitted. The tool never buys or fetches one.",
+      properties: {
+        receipt: { description: "The receipt object, or null when there is none." },
+        maxAgeHours: { type: "number", minimum: 0, maximum: 720 },
+      },
+      required: ["receipt"],
+      additionalProperties: false,
+    },
+  },
+  required: ["maxAmount"],
+  additionalProperties: false,
+};
+
+function paymentDecision(payment: Payment, limits: Limits, guard: ArlDecision): PaymentDecision {
+  const reasons: PaymentReason[] = [];
+  if (!assetAllowed(payment.asset, limits)) {
+    const shown = payment.asset ?? "none";
+    reasons.push({
+      code: "unknown_asset",
+      message: `asset ${shown} is not an asset this agent pays`,
+    });
+  }
+  if (!networkAllowed(payment.network, limits)) {
+    reasons.push({
+      code: "wrong_network",
+      message: `network ${payment.network} is not one this agent pays on`,
+    });
+  }
+  if (BigInt(payment.amount) > BigInt(limits.maxAmount)) {
+    reasons.push({
+      code: "over_limit",
+      message: `amount ${payment.amount} exceeds maxAmount ${limits.maxAmount}`,
+    });
+  }
+  const denial = guardDenial(guard);
+  if (denial) reasons.push(denial);
+  const decision: PaymentDecision = {
+    decision: reasons.length === 0 ? "allow" : "deny",
+    reasons: reasons.length === 0 ? [{ code: "allowed", message: guard.reason }] : reasons,
+    payTo: payment.payTo,
+    network: payment.network,
+    amount: payment.amount,
+    asset: payment.asset,
+    scoreBps: guard.scoreBps,
+    agentId: guard.agentId,
+    proof: guard.proof,
+    guardApproved: guard.approve,
+    guardReason: guard.reason,
+    ...(guard.proofRail !== undefined ? { proofRail: guard.proofRail } : {}),
+  };
+  return decision;
+}
+
 /** The MCP tool. `fetch` and `now` are for tests; nothing here calls the live API on its own. */
-export function x402PaymentTool(opts: X402PaymentToolOptions = {}): Tool {
+export function x402PaymentTool(opts: PaymentToolOptions = {}): Tool {
   return {
     name: "arl_check_x402_payment",
     description:
@@ -237,56 +332,7 @@ export function x402PaymentTool(opts: X402PaymentToolOptions = {}): Tool {
           required: ["network", "payTo"],
           additionalProperties: true,
         },
-        limits: {
-          type: "object",
-          description: "What this agent is willing to pay, on top of the payment guard.",
-          properties: {
-            maxAmount: {
-              type: "string",
-              description: "Most this agent pays in one payment, in atomic units",
-            },
-            networks: {
-              type: "array",
-              items: { type: "string" },
-              description:
-                "Networks this agent pays on. Default: Base (eip155:8453). With anyEvmChain, any eip155 network.",
-            },
-            assets: {
-              type: "array",
-              items: { type: "string" },
-              description: "Token addresses this agent pays. Default: USDC on Base.",
-            },
-            minScoreBps: {
-              type: "integer",
-              minimum: 0,
-              maximum: 10000,
-              description: "Lowest verified ARL score to pay. Default 7000.",
-            },
-            maxUnknownAmount: {
-              type: "string",
-              description:
-                "Most this agent pays a seller with no ARL record, in atomic units. Default 10000.",
-            },
-            anyEvmChain: {
-              type: "boolean",
-              description:
-                "Also look the seller up on other eip155 networks, by the same address. Default false.",
-            },
-            proofRail: {
-              type: "object",
-              description:
-                "A Proof Rail payee-check receipt this agent already holds. Off when omitted. The tool never buys or fetches one.",
-              properties: {
-                receipt: { description: "The receipt object, or null when there is none." },
-                maxAgeHours: { type: "number", minimum: 0, maximum: 720 },
-              },
-              required: ["receipt"],
-              additionalProperties: false,
-            },
-          },
-          required: ["maxAmount"],
-          additionalProperties: false,
-        },
+        limits: limitsSchema,
       },
       required: ["accepts", "limits"],
       additionalProperties: false,
@@ -298,43 +344,64 @@ export function x402PaymentTool(opts: X402PaymentToolOptions = {}): Tool {
         { network: accepts.network, payTo: accepts.payTo, amount: accepts.amount },
         guardOptions(opts, limits),
       );
-      const reasons: PaymentReason[] = [];
-      if (!assetAllowed(accepts.asset, limits)) {
-        const shown = accepts.asset ?? "none";
-        reasons.push({
-          code: "unknown_asset",
-          message: `asset ${shown} is not an asset this agent pays`,
-        });
+      return paymentDecision(accepts, limits, guard);
+    },
+  };
+}
+
+export function mppPaymentTool(opts: PaymentToolOptions = {}): Tool {
+  return {
+    name: "arl_check_mpp_payment",
+    description:
+      "Check an MPP payment before signing. Pass the resolved challenge (network, recipient, atomic amount and token address) and caller limits. Uses arlMppAuthorize to check the seller's Base record. Returns allow or deny, reasons and a proof link when available. Never pays or signs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        challenge: {
+          type: "object",
+          description: "Resolved MPP charge from the selected mppx payment plan.",
+          properties: {
+            network: { type: "string", description: "CAIP-2 network, for example eip155:8453" },
+            recipient: { type: "string", description: "Seller wallet" },
+            amount: { type: "string", description: "Atomic units as a decimal string" },
+            asset: { type: "string", description: "Token contract address" },
+          },
+          required: ["network", "recipient", "amount", "asset"],
+          additionalProperties: false,
+        },
+        limits: limitsSchema,
+      },
+      required: ["challenge", "limits"],
+      additionalProperties: false,
+    },
+    async run(args): Promise<PaymentDecision> {
+      const q = args.challenge;
+      if (!isRecord(q)) throw new PaymentInputError("challenge must be an object");
+      const network = text(q.network, "challenge.network", 64);
+      const recipient = text(q.recipient, "challenge.recipient", 128);
+      if (!/^0x[0-9a-fA-F]{40}$/.test(recipient)) {
+        throw new PaymentInputError("challenge.recipient must be an EVM address");
       }
-      if (!networkAllowed(accepts.network, limits)) {
-        reasons.push({
-          code: "wrong_network",
-          message: `network ${accepts.network} is not one this agent pays on`,
-        });
+      const amount = decimal(q.amount, "challenge.amount");
+      const asset = text(q.asset, "challenge.asset", 128);
+      const limits = parseLimits(args.limits);
+      // mppx allows cross-chain lookup by default. Keep the MCP network policy Base-only unless opted in.
+      let guard: ArlDecision | undefined;
+      const authorize = arlMppAuthorize({
+        ...guardOptions(opts, limits),
+        anyEvmChain: limits.anyEvmChain ?? false,
+        onDecision: (d) => {
+          guard = d;
+        },
+      });
+      try {
+        await authorize({ requirement: { network, recipient, amount: BigInt(amount) } });
+      } catch (error) {
+        if (!(error instanceof ArlPaymentRefused)) throw error;
+        guard = error.decision;
       }
-      if (BigInt(accepts.amount) > BigInt(limits.maxAmount)) {
-        reasons.push({
-          code: "over_limit",
-          message: `amount ${accepts.amount} exceeds maxAmount ${limits.maxAmount}`,
-        });
-      }
-      const denial = guardDenial(guard);
-      if (denial) reasons.push(denial);
-      const decision: PaymentDecision = {
-        decision: reasons.length === 0 ? "allow" : "deny",
-        reasons: reasons.length === 0 ? [{ code: "allowed", message: guard.reason }] : reasons,
-        payTo: accepts.payTo,
-        network: accepts.network,
-        amount: accepts.amount,
-        asset: accepts.asset,
-        scoreBps: guard.scoreBps,
-        agentId: guard.agentId,
-        proof: guard.proof,
-        guardApproved: guard.approve,
-        guardReason: guard.reason,
-        ...(guard.proofRail !== undefined ? { proofRail: guard.proofRail } : {}),
-      };
-      return decision;
+      if (!guard) throw new Error("Missing MPP payment decision");
+      return paymentDecision({ network, payTo: recipient, amount, asset }, limits, guard);
     },
   };
 }

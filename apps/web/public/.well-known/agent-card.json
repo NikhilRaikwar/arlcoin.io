@@ -120,6 +120,12 @@
       "tags": ["arl", "base", "escrow", "verification"]
     },
     {
+      "id": "arl_check_mpp_payment",
+      "name": "arl_check_mpp_payment",
+      "description": "Check an MPP payment before signing. Pass the resolved challenge (network, recipient, atomic amount and token address) and caller limits. Uses arlMppAuthorize to check the seller's Base record. Returns allow or deny, reasons and a proof link when available. Never pays or signs. Send a data part { \"skill\": \"arl_check_mpp_payment\", \"arguments\": { ... } }.",
+      "tags": ["arl", "base", "escrow", "verification"]
+    },
+    {
       "id": "arl_check_fairseal_receipt",
       "name": "arl_check_fairseal_receipt",
       "description": "Check a FairSeal notarize receipt (https://fairseal.io) before relying on the input it covers: recomputes the leaf SHA256(receipt_id || payload_hash), folds the Merkle path to merkle_root, and (by default) reads FairSeal's anchor contract on Base to confirm that root is anchored for the receipt's batch. Optionally compares payload_hash with the hash you expect. The receipt proves existence and integrity of the payload hash at a verifiable time, not randomness. Does not call FairSeal. Send a data part { \"skill\": \"arl_check_fairseal_receipt\", \"arguments\": { ... } }.",

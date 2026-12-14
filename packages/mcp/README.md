@@ -36,6 +36,7 @@ endpoints and the first answer wins. Requires Node.js 22 or later.
 | `arl_get_trust_graph`    | Every agent with a verified outcome, its score, and an edge per client and agent               |
 | `arl_check_evidence`  | Checks an `arl-evidence/2` package offline                                                         |
 | `arl_check_x402_payment` | Allow or deny one x402 payment: the seller's ARL record plus the agent's limits              |
+| `arl_check_mpp_payment` | Check a resolved MPP charge against the seller record and the same caller limits |
 | `arl_prepare_job`     | Step 1: the unsigned `createJob` transaction for a task                                            |
 | `arl_prepare_funding` | Step 2: the unsigned `configure`, `setBudget`, `approve` and `fund` transactions for that job      |
 | `arl_request_verification` | Has the claim "the tests of this repository pass at this commit" checked by staked validators |
@@ -57,7 +58,11 @@ The task format is specified in
 [spec/arl-task](https://github.com/armanalabsai/arlcoin.io/tree/main/spec/arl-task/v0.1.0). The same
 transactions are sent by `openTask` in [`arl-protocol-sdk`](https://www.npmjs.com/package/arl-protocol-sdk).
 
-## Check before an x402 payment
+## Check before paying
+
+See the [five-minute x402 and MPP guide](../../docs/guides/check-before-paying.md) for MCP and library examples.
+
+### Check before an x402 payment
 
 `arl_check_x402_payment` asks [@arl/payment-guard](../payment-guard/README.md) whether to pay one
 x402 seller, and returns `allow` or `deny` with a reason `code` and a message for each. It does

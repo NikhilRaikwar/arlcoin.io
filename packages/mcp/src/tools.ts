@@ -44,7 +44,7 @@ import { getValidators } from "../../sdk/src/validators.ts";
 import { orderProofTool } from "./orderProof.ts";
 import { partnerTools } from "./partnerChecks.ts";
 import { payeeTool } from "./payee.ts";
-import { x402PaymentTool } from "./paymentGuard.ts";
+import { mppPaymentTool, x402PaymentTool } from "./paymentGuard.ts";
 import type { Tool } from "./server.ts";
 import type { RefsCall } from "./gitRef.ts";
 import { verificationTools, type QueueCall } from "./verify.ts";
@@ -93,7 +93,7 @@ export interface ToolOptions {
   /** Readers for the chains with a USDC escrow besides Base, by name. Public RPCs by default. */
   jobChains?: Partial<Record<JobChain, PublicClient>>;
   /**
-   * Fetch and API base for `arl_check_x402_payment`. Default: global fetch and
+   * Fetch and API base for both pre-payment tools. Default: global fetch and
    * https://arlcoin.io/api/v1. Tests pass their own so the tool never calls the live API.
    */
   fetch?: typeof fetch;
@@ -302,6 +302,10 @@ export const JOIN_HINT = {
 } as const;
 
 export function arlTools(opts: ToolOptions): Tool[] {
+  const paymentOptions = {
+    ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
+    ...(opts.apiBase !== undefined ? { apiBase: opts.apiBase } : {}),
+  };
   const deployments = opts.deployments ?? BASE_MAINNET_TASK_DEPLOYMENTS;
   const history = { wholeRange: opts.wholeRangeLogs === true };
 
@@ -947,10 +951,8 @@ export function arlTools(opts: ToolOptions): Tool[] {
       },
     },
     payeeTool(),
-    x402PaymentTool({
-      ...(opts.fetch !== undefined ? { fetch: opts.fetch } : {}),
-      ...(opts.apiBase !== undefined ? { apiBase: opts.apiBase } : {}),
-    }),
+    x402PaymentTool(paymentOptions),
+    mppPaymentTool(paymentOptions),
     ...partnerTools(opts.chain),
     orderProofTool(),
     {

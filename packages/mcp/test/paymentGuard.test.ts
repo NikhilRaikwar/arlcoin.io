@@ -245,3 +245,122 @@ describe("arl_check_x402_payment", () => {
     assert.equal(body.decision, "allow");
   });
 });
+
+describe("arl_check_mpp_payment", () => {
+  const challenge = (over: Record<string, unknown> = {}) => ({
+    network: "eip155:8453",
+    recipient: GOOD,
+    amount: "5000000",
+    asset: BASE_USDC,
+    ...over,
+  });
+  function setup() {
+    const { calls, fetchFn } = fakeApi();
+    const tools = arlTools({ chain, fetch: fetchFn, apiBase: "https://api.test/v1" });
+    async function call(args: unknown) {
+      const res = await handle(
+        {
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "arl_check_mpp_payment", arguments: args },
+        },
+        tools,
+      );
+      return res?.result as { content: { text: string }[]; isError: boolean };
+    }
+    async function check(q = challenge(), policy = limits()) {
+      const res = await call({ challenge: q, limits: policy });
+      assert.equal(res.isError, false);
+      return JSON.parse(res.content[0]?.text ?? "") as PaymentDecision;
+    }
+    return { calls, call, check };
+  }
+
+  it("returns the verified record and proof from a single lookup", async () => {
+    const { check, calls } = setup();
+    const d = await check();
+    assert.equal(d.decision, "allow");
+    assert.deepEqual(codes(d), ["allowed"]);
+    assert.equal(d.proof, "https://arlcoin.io/agent/?id=1");
+    assert.equal(d.scoreBps, 10000);
+    assert.equal(d.payTo, GOOD);
+    assert.equal(d.amount, "5000000");
+    assert.deepEqual(calls, [
+      `https://api.test/v1/agents/by-wallet/${GOOD}`,
+      "https://api.test/v1/agents/1/score",
+    ]);
+  });
+
+  it("surfaces hook refusals as decisions and honors the caller's score threshold", async () => {
+    const { check } = setup();
+    const q = challenge({ recipient: BAD });
+    const d = await check(q);
+    assert.equal(d.decision, "deny");
+    assert.deepEqual(codes(d), ["low_score"]);
+    assert.equal(d.proof, "https://arlcoin.io/agent/?id=2");
+    assert.equal((await check(q, limits({ minScoreBps: 4000 }))).decision, "allow");
+  });
+
+  it("checks the unknown seller allowance at its boundary", async () => {
+    const { check } = setup();
+    const policy = limits({ maxUnknownAmount: "3" });
+    const denied = await check(challenge({ recipient: NONE, amount: "4" }), policy);
+    assert.deepEqual(codes(denied), ["unknown_seller"]);
+    assert.equal(denied.proof, null);
+    assert.equal(
+      (await check(challenge({ recipient: NONE, amount: "3" }), policy)).decision,
+      "allow",
+    );
+  });
+
+  it("enforces token, network and precise atomic limits even for a verified seller", async () => {
+    const { check } = setup();
+    const d = await check(
+      challenge({ asset: ARL, amount: "9007199254740993" }),
+      limits({ networks: [], maxAmount: "9007199254740992" }),
+    );
+    assert.equal(d.guardApproved, true);
+    assert.equal(d.decision, "deny");
+    assert.deepEqual(codes(d), ["unknown_asset", "wrong_network", "over_limit"]);
+  });
+
+  it("requires opt-in for other EVM chains and supports a token allowlist", async () => {
+    const { check, calls } = setup();
+    const q = challenge({ network: "eip155:4217", asset: ARL });
+    assert.equal((await check(q)).decision, "deny");
+    assert.equal(calls.length, 0);
+    assert.equal(
+      (await check(q, limits({ anyEvmChain: true, networks: [q.network], assets: [ARL] })))
+        .decision,
+      "allow",
+    );
+  });
+
+  it("reports a missing required Proof Rail receipt", async () => {
+    const { check } = setup();
+    const d = await check(challenge(), limits({ proofRail: { receipt: null } }));
+    assert.deepEqual(codes(d), ["proof_rail"]);
+  });
+
+  it("rejects malformed requests before any API call", async () => {
+    const { call, calls } = setup();
+    for (const args of [
+      {},
+      { challenge: null, limits: limits() },
+      { challenge: challenge(), limits: {} },
+      ...[
+        { amount: 5 },
+        { amount: "1.5" },
+        { recipient: "invalid" },
+        { asset: null },
+        { network: "" },
+      ].map((q) => ({ challenge: challenge(q), limits: limits() })),
+    ]) {
+      const result = await call(args);
+      assert.equal(result.isError, true);
+      assert.match(result.content[0]?.text ?? "", /ToolInputError/);
+    }
+    assert.equal(calls.length, 0);
+  });
+});
