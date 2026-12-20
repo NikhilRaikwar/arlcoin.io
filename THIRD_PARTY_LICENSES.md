@@ -61,11 +61,20 @@ Exact versions and integrity hashes are recorded in `package-lock.json`.
 | prettier                        | 3.9.9   | MIT        | Formatting                                                                                                                                                                                                                                                                                                   |
 | @safe-global/safe-smart-account | 1.5.0   | LGPL-3.0   | Safe build artifacts deployed on local Anvil by the rehearsal only; no Safe source is copied into ARL (upstream commit `dc437e8fba8b4805d76bcbd1c668c9fd3d1e83be`)                                                                                                                                           |
 | @safe-global/safe-deployments   | 1.37.63 | MIT        | Canonical Safe v1.5.0 singleton addresses and code hashes, used by the deployment planner and pinned in `ARLDeployPlan.sol` (a test checks they match); used as published, no source copied. npm integrity `sha512-dH4V3iHH5tZdxx3DBvvBzmnlOZpKMXUx6CBFGUwlARnUa9MEVVyg8Sbpc3DplsaPB5fLh0J97+WB5ylxhLWCRA==` |
-| viem                            | 2.56.9  | MIT        | Reads `totalSupply` and manifest balances from the chain for the circulating-supply report (`packages/deploy`), and address checks in `packages/payments`; used as published, no source copied                                                                                                               |
+| viem                            | 2.56.9  | MIT        | Reads `totalSupply` and manifest balances from the chain for the circulating-supply report (`packages/deploy`), address checks in `packages/payments`, and Base clients in the AI SDK verified-job example; used as published, no source copied                                                              |
 | @openzeppelin/merkle-tree       | 1.0.8   | MIT        | Builds and verifies Public Launch claim lists (`StandardMerkleTree`) for `ARLMerkleDistributor` (`packages/deploy`); used as published, no source copied. Its transitive `uuid` is pinned to 11.1.1 by an npm override (GHSA-w5hq-g745-h8pq)                                                                 |
 
 | @x402/core | 2.29.0 | Apache-2.0 | x402 protocol types and facilitator plumbing for ARL payments (`packages/payments`); used as published, no source copied. Source: x402-foundation/x402 @ `71eb9a55e081e7b81ba3046d0bd17c3eb9c7bf81` (tag `npm-@x402/core@v2.27.0`); NOTICE: "Copyright 2026 x402 Foundation" |
 | @x402/evm | 2.29.0 | Apache-2.0 | x402 `upto` client and facilitator (Permit2) for ARL payments (`packages/payments`); used as published, no source copied. Same source commit and NOTICE as `@x402/core`. Brings `zod` (MIT) |
+
+## Private example dependencies (not distributed)
+
+| Package          | Version | License    | Purpose                                                                                                   |
+| ---------------- | ------- | ---------- | --------------------------------------------------------------------------------------------------------- |
+| ai               | 7.1.1   | Apache-2.0 | Vercel AI SDK tool objects for `examples/ai-sdk-verified-job`; used as published, no source copied        |
+| arl-ai-sdk       | 0.1.0   | Apache-2.0 | Reuses the provider-record tool in `examples/ai-sdk-verified-job`; used as published, no source copied    |
+| arl-protocol-sdk | 0.4.5   | Apache-2.0 | Base verified-job adapter in `examples/ai-sdk-verified-job`; used as published, no source copied          |
+| zod              | 4.6.7   | MIT        | Input schemas for the AI SDK tools in `examples/ai-sdk-verified-job`; used as published, no source copied |
 
 ### Third-party contracts ARL payments call (deployed, not distributed)
 
