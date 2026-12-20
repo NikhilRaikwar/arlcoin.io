@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import process from "node:process";
-import { join } from "node:path";
-import { describe, it } from "node:test";
+import { join, resolve } from "node:path";
+import { describe, it, type TestContext } from "node:test";
 
 import { keccak256, stringToBytes, type Hex } from "viem";
 
@@ -299,9 +299,10 @@ describe("docker arguments", () => {
 
 describe("inputs", () => {
   it("keep paths inside their directory", () => {
-    assert.equal(inside("/a", "b/c"), "/a/b/c");
-    assert.throws(() => inside("/a", "../b"), InputError);
-    assert.throws(() => inside("/a", "/etc"), InputError);
+    const root = join(tmpdir(), "arl-input-root");
+    assert.equal(inside(root, "b/c"), join(root, "b", "c"));
+    assert.throws(() => inside(root, "../b"), InputError);
+    assert.throws(() => inside(root, resolve(root, "..", "outside")), InputError);
   });
 
   it("resolve ipfs through the gateway", () => {
@@ -408,6 +409,27 @@ const fileSpec = () =>
     workdir: ".",
   });
 
+async function canCreateSymlink(t: TestContext, type: "file" | "junction"): Promise<boolean> {
+  const probe = await mkdtemp(join(tmpdir(), "arl-symlink-probe-"));
+  const target = join(probe, "target");
+  const link = join(probe, "link");
+  try {
+    if (type === "junction") await mkdir(target);
+    else await writeFile(target, "target");
+    await symlink(target, link, type);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (process.platform === "win32" && (code === "EPERM" || code === "EACCES")) {
+      t.skip("this Windows runner does not permit creating symbolic links");
+      return false;
+    }
+    throw error;
+  } finally {
+    await rm(probe, { recursive: true, force: true });
+  }
+}
+
 describe("execute and decide", () => {
   const job = fakeRunner(async (_work, out) => {
     await writeFile(join(out, "result.json"), '{"passed":3,"failed":0}');
@@ -426,7 +448,8 @@ describe("execute and decide", () => {
     assert.equal((await execute(fileSpec(), { runner: job, fetcher: files })).hash, hash);
   });
 
-  it("does not follow a symlinked output", async () => {
+  it("does not follow a symlinked output", async (t) => {
+    if (!(await canCreateSymlink(t, "file"))) return;
     const linking = fakeRunner(async (_w, out) => {
       await symlink("/etc/hostname", join(out, "result.json"));
       await mkdir(join(out, "coverage"));
@@ -439,7 +462,8 @@ describe("execute and decide", () => {
     );
   });
 
-  it("does not follow a symlinked directory on the way to an output", async () => {
+  it("does not follow a symlinked directory on the way to an output", async (t) => {
+    if (!(await canCreateSymlink(t, "junction"))) return;
     // Report 2026-11-15: O_NOFOLLOW guards only the last component, so out/coverage -> a host
     // directory made the verifier hash a file outside the output directory.
     const host = await mkdtemp(join(tmpdir(), "arl-host-"));
@@ -512,7 +536,9 @@ describe("execute and decide", () => {
   it("gives the job the inputs and a writable work tree", async () => {
     const reading = fakeRunner(async (work, out) => {
       const { readFile, stat } = await import("node:fs/promises");
-      assert.equal((await stat(work)).mode & 0o777, 0o777);
+      // Windows does not expose Unix chmod bits through stat; the read and output checks below
+      // still exercise the portable behavior of the writable workspace.
+      if (process.platform !== "win32") assert.equal((await stat(work)).mode & 0o777, 0o777);
       await writeFile(join(out, "result.json"), await readFile(join(work, "data/in.txt")));
       return 0;
     });
