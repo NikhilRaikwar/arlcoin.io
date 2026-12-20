@@ -269,6 +269,9 @@ you already run, include `arl_protocols()` in it instead.
 The simplest way is the [`arl-ai-sdk`](https://www.npmjs.com/package/arl-ai-sdk) package: read-only
 AI SDK tools, no key. See [ARL tools for the AI SDK](ai-sdk.md).
 
+For a complete verified-job workflow with an offline demo, see the
+[AI SDK verified-job example](../examples/ai-sdk-verified-job/README.md).
+
 ```ts
 import { generateText, isStepCount } from "ai";
 import { arlTools } from "arl-ai-sdk";

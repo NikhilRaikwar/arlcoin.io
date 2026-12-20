@@ -1,0 +1,21 @@
+{
+  "name": "@arl/ai-sdk-verified-job",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node demo.ts",
+    "test": "node --test",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "ai": "7.1.1",
+    "arl-ai-sdk": "0.1.0",
+    "arl-protocol-sdk": "0.4.5",
+    "viem": "2.56.9",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.4",
+    "typescript": "6.0.3"
+  }
+}
