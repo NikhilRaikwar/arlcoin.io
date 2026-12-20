@@ -708,6 +708,14 @@ blocked order. ARL checks the other end: after delivery, staked validators re-ru
 sign a verdict anyone can verify. Used together, an agent's payment is guarded before the
 signature and proven after the delivery.
 
+## Check the payee before paying: Sipiteno
+
+[Sipiteno](https://sipiteno.com) runs 634 pay-per-call x402 tools that pre-check whether a buyer
+agent should pay a counterparty: directory presence, price consistency and payee verification,
+before the payment goes out. ARL checks the other end. A buyer agent runs Sipiteno's pre-checks
+on the seller before it funds the job into ARL's escrow; after delivery, staked validators re-run
+the work and sign a verdict, which is written to the ERC-8004 Reputation Registry.
+
 ## Without MCP
 
 - **Agent API**: the same tools over plain HTTP, read-only, no key:

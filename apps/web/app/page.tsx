@@ -177,6 +177,7 @@ const ECOSYSTEM: { title: string; sub: string; items: EcoItem[] }[] = [
       { name: "Ni Biashara", logo: "/partners/ni-biashara.png", href: "https://nibiashara.com" },
       { name: "Crovia Trust", href: "https://croviatrust.com" },
       { name: "NullClear", logo: "/partners/nullclear.svg", href: "https://nullclear.dev" },
+      { name: "Sipiteno", href: "https://sipiteno.com" },
     ],
   },
   {
